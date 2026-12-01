@@ -8,7 +8,7 @@ How a tap works (the "two lines" trick, called hysteresis):
 
 Keys: R = record on/off, P = play back, S = save melody (AI names it),
       G = guess the song you played and play the real version,
-      F = switch between all 10 fingers and index fingers only,
+      F = switch mode: pinch (default) / 10 fingers tap / index fingers tap,
       I = change instrument, Q or Esc = end session.
 """
 
@@ -212,10 +212,63 @@ class TapDetector:
         return {k for k in self.down.values() if k is not None}
 
 
+class PinchDetector:
+    """Pinch to play: touch thumb and index finger together -> the key under
+    the pinch plays. Open the pinch to play again.
+
+    Why: tapping in the air needs the camera to judge how DEEP a finger goes,
+    which one webcam does badly, and you feel nothing. Two fingertips touching
+    is easy to see, and you feel every note. One note per hand at a time.
+    """
+
+    def __init__(self, keyboard, close, open_, min_repeat_s, warmup_s=0.0):
+        self.kb = keyboard
+        self.close, self.open = close, open_   # gap (metres) to play / to release
+        self.min_repeat = min_repeat_s
+        self.warmup = warmup_s
+        self.down = {}         # hand -> key it is holding (None = pinched off the keys)
+        self.last_press = {}   # hand -> time of its last note
+        self.first_seen = {}   # hand -> when it appeared
+
+    def key_for(self, x, y):
+        """The key under a pinch at (x, y), or None if it's not near the keys."""
+        if not (self.kb.top - 0.08 < y < self.kb.bottom + 0.05):
+            return None
+        return self.kb.key_at(x, max(y, self.kb.top + 0.01))
+
+    def update(self, pinches, now):
+        """pinches: {hand: (x, y, gap)} = pinch point (0..1) and the distance
+        between thumb tip and index tip. Returns the keys that play now."""
+        pressed = []
+        for hand, (x, y, gap) in pinches.items():
+            warming_up = now - self.first_seen.setdefault(hand, now) < self.warmup
+            if hand in self.down:
+                if gap > self.open:             # pinch opened -> ready again
+                    del self.down[hand]
+                continue
+            if gap < self.close:
+                key = self.key_for(x, y)
+                too_soon = now - self.last_press.get(hand, -1e9) < self.min_repeat
+                if key is not None and not warming_up and not too_soon:
+                    self.down[hand] = key
+                    self.last_press[hand] = now
+                    pressed.append(key)
+                else:
+                    self.down[hand] = None      # pinched off the keys: open first
+        for d in (self.down, self.first_seen):
+            for hand in list(d):
+                if hand not in pinches:         # hand left the camera
+                    del d[hand]
+        return pressed
+
+    def held_keys(self):
+        return {k for k in self.down.values() if k is not None}
+
+
 HOVER = (235, 195, 110)   # light blue (BGR): the key your finger is above
 
 
-def draw_keyboard(img, kb, held, flash, now, hover=()):
+def draw_keyboard(img, kb, held, flash, now, hover=(), show_line=True):
     """held/flash = keys playing now (gold). hover = keys a finger is above,
     i.e. the key that WILL play if you dip now (light blue)."""
     h, w = img.shape[:2]
@@ -240,7 +293,7 @@ def draw_keyboard(img, kb, held, flash, now, hover=()):
                 ui.text(img, kb.notes[i], ((x0 + x1) // 2, y1 - 10), 0.5, ui.WHITE, 1, center=True)
     # A thin line shows how deep to tap (only in "line" mode; in "bend" mode
     # the depth on screen doesn't matter, the finger bend does).
-    if P.get("tap_mode", "line") == "line":
+    if show_line and P.get("tap_mode", "line") == "line":
         py = int((kb.top + P["press_depth"]) * h)
         cv2.line(img, (int(kb.left * w), py), (int(kb.right * w), py), (200, 200, 200), 1, cv2.LINE_AA)
 
@@ -269,6 +322,8 @@ def run(cap, hand_tracker):
     taps = TapDetector(kb, P["press_depth"], P["release_depth"], P["min_repeat_ms"] / 1000,
                        P.get("thumb_extra_depth", 0.0), P.get("one_note_per_hand_ms", 0) / 1000,
                        bend, P.get("warmup_s", 0.0))
+    pinch = PinchDetector(kb, P["pinch_close_m"], P["pinch_open_m"], P["min_repeat_ms"] / 1000,
+                          P.get("warmup_s", 0.0))
     smooth = g.Smoother(P["smoothing"])
     smooth_bend = g.Smoother(P["smoothing"])
     instrument = P["instrument"] if P["instrument"] in INSTRUMENTS else "piano"
@@ -283,7 +338,12 @@ def run(cap, hand_tracker):
     saved = []                 # melodies saved this session
     guess_from = 0             # G guesses from the notes played after this index
     fps, last_frame = 0.0, None   # frames per second (shown at the top; more light = higher)
-    all_fingers = P.get("start_with_all_fingers", False)   # F switches: all 10 / index only
+    # How you play. F switches: pinch -> all 10 fingers tap -> index fingers tap.
+    MODES = ["pinch", "all", "index"]
+    MODE_NAMES = {"pinch": "pinch", "all": "10 fingers", "index": "index fingers"}
+    mode = P.get("start_mode", "pinch")
+    if mode not in MODES:
+        mode = "pinch"
     dark_since = None          # when the camera started sending only black pictures
     message, message_until = "", 0.0
     t_start = time.monotonic()
@@ -293,7 +353,7 @@ def run(cap, hand_tracker):
     if os.getenv("CRESCENDO_DEBUG"):
         os.makedirs(path("data"), exist_ok=True)
         debug = open(path("data", "debug_fingers.csv"), "w", encoding="utf-8")
-        debug.write("t,finger,x,y,bend,relaxed,played\n")
+        debug.write("t,finger,x,y,bend_or_gap,relaxed,played\n")
 
     def say(msg, secs=4):
         nonlocal message, message_until
@@ -325,26 +385,41 @@ def run(cap, hand_tracker):
 
         # 1) For every visible fingertip: smoothed position (0..1) and how
         #    much the finger is bent (fingertip below its own knuckle).
-        fingers = {}
+        fingers = {}           # tap modes: (hand, fingertip) -> (x, y, bend)
+        pinches = {}           # pinch mode: hand -> (x, y, gap) of the pinch point
+        pinch_tips = {}        # pinch mode: hand -> (thumb tip, index tip) in 0..1, for drawing
         labels = g.hand_labels(result.hand_landmarks, result.handedness, mirror)
-        for hand_lms, label in zip(result.hand_landmarks, labels):
-            size = g.hand_size(hand_lms, w, h)
-            for tip in (P["all_fingertips"] if all_fingers else P["fingertips"]):
-                lm = hand_lms[tip]
-                x = 1 - lm.x if mirror else lm.x
-                sx, sy = smooth((label, tip), x, lm.y)
-                knuckle = hand_lms[g.KNUCKLE[tip]]
-                b, _ = smooth_bend((label, tip), (lm.y - knuckle.y) / size, 0)
-                fingers[(label, tip)] = (sx, sy, b)
+        worlds = getattr(result, "hand_world_landmarks", None) or [None] * len(labels)
+        for hand_lms, world, label in zip(result.hand_landmarks, worlds, labels):
+            def screen(lm):
+                return (1 - lm.x if mirror else lm.x), lm.y
+            if mode == "pinch":
+                (tx, ty), (ix, iy) = screen(hand_lms[4]), screen(hand_lms[8])
+                px, py = smooth((label, "pinch"), (tx + ix) / 2, (ty + iy) / 2)
+                pinches[label] = (px, py, g.pinch_gap(world, hand_lms, w, h))
+                pinch_tips[label] = ((tx, ty), (ix, iy))
+            else:
+                size = g.hand_size(hand_lms, w, h)
+                for tip in (P["all_fingertips"] if mode == "all" else P["fingertips"]):
+                    x, y = screen(hand_lms[tip])
+                    sx, sy = smooth((label, tip), x, y)
+                    knuckle = hand_lms[g.KNUCKLE[tip]]
+                    b, _ = smooth_bend((label, tip), (hand_lms[tip].y - knuckle.y) / size, 0)
+                    fingers[(label, tip)] = (sx, sy, b)
             # Hand skeleton in soft grey, so the keys and fingertips stand out.
             g.draw_hand(frame, g.to_pixels(hand_lms, w, h, mirror=mirror),
                         line_color=(150, 150, 150), dot_color=(110, 110, 110))
-        smooth.forget_except(fingers)
+        smooth.forget_except(set(fingers) | {(hand, "pinch") for hand in pinches})
         smooth_bend.forget_except(fingers)
 
-        # 2) Turn fingertip movement into key presses and play them.
-        new_keys = taps.update(fingers, now)
+        # 2) Turn the hand movement into key presses and play them.
+        detector = pinch if mode == "pinch" else taps
+        new_keys = pinch.update(pinches, now) if mode == "pinch" else taps.update(fingers, now)
         if debug:
+            for hand, (x, y, gap) in pinches.items():
+                playing = hand in pinch.down and pinch.last_press.get(hand) == now
+                debug.write(f"{now - t_start:.3f},{hand}-pinch,{x:.4f},{y:.4f},{gap:.4f},,"
+                            f"{notes[pinch.down[hand]] if playing else ''}\n")
             for fid, (x, y, b) in fingers.items():
                 playing = fid in taps.down and taps.last_press.get(fid) == now
                 debug.write(f"{now - t_start:.3f},{fid[0]}{fid[1]},{x:.4f},{y:.4f},{b:.4f},"
@@ -378,7 +453,30 @@ def run(cap, hand_tracker):
                 if k is not None and y > lowest.get(fid[0], (-1, None))[0]:
                     lowest[fid[0]] = (y, k)
         hover = {k for _, k in lowest.values()}
-        draw_keyboard(frame, kb, taps.held_keys(), flash, now, hover)
+        # Pinch mode: blue = the key under each open pinch.
+        for hand, (x, y, gap) in pinches.items():
+            if hand not in pinch.down:
+                k = pinch.key_for(x, y)
+                if k is not None:
+                    hover.add(k)
+        draw_keyboard(frame, kb, detector.held_keys(), flash, now, hover, show_line=mode != "pinch")
+
+        # Pinch: a line from thumb to index tip. Gold = open, green = closing
+        # (almost playing), red = pinched and playing.
+        for hand, ((tx, ty), (ix, iy)) in pinch_tips.items():
+            px, py, gap = pinches[hand]
+            if hand in pinch.down:
+                colour = ui.RED
+            elif gap < pinch.open:
+                colour = ui.GREEN
+            else:
+                colour = ui.GOLD
+            a, b, c = (int(tx * w), int(ty * h)), (int(ix * w), int(iy * h)), (int(px * w), int(py * h))
+            cv2.line(frame, a, b, (0, 0, 0), 6, cv2.LINE_AA)
+            cv2.line(frame, a, b, colour, 3, cv2.LINE_AA)
+            cv2.circle(frame, c, 12, (0, 0, 0), 4, cv2.LINE_AA)
+            cv2.circle(frame, c, 12, colour, 2, cv2.LINE_AA)
+            cv2.circle(frame, c, 5, colour, -1, cv2.LINE_AA)
 
         # Fingertips: gold dot = hovering, red = this finger is playing.
         for fid, vals in fingers.items():
@@ -401,12 +499,12 @@ def run(cap, hand_tracker):
         ui.panel(frame, 0, 0, w, 46, 0.6)
         ui.text(frame, "AIR PIANO", (15, 31), 0.8, ui.GOLD, 2)
         ui.text(frame, f"sound: {player.instrument}", (175, 31), 0.6, ui.WHITE, 1)
-        ui.text(frame, f"{'10 fingers' if all_fingers else 'index fingers'}   notes: {len(played)}   {fps:.0f} fps",
+        ui.text(frame, f"{MODE_NAMES[mode]}   notes: {len(played)}   {fps:.0f} fps",
                 (w - 15, 31), 0.6, ui.GREY, 1, right=True)
 
         # Bottom bar: the keyboard controls.
         ui.panel(frame, 0, h - 34, w, h, 0.6)
-        ui.text(frame, "R record   P play   S save   G guess song   F fingers   I sound   Q end",
+        ui.text(frame, "R record   P play   S save   G guess song   F mode   I sound   Q end",
                 (w // 2, h - 11), 0.55, ui.GREY, 1, center=True)
 
         if recording:   # red dot in the middle of the top bar
@@ -422,7 +520,9 @@ def run(cap, hand_tracker):
             ui.text(frame, "Close other apps using the camera (Teams, Zoom, browser,", (w // 2, 190), 0.6, ui.GREY, 1, center=True)
             ui.text(frame, "another Crescendo window) or open the camera cover.", (w // 2, 215), 0.6, ui.GREY, 1, center=True)
         elif not result.hand_landmarks:
-            ui.text(frame, "Show your hands above the keys", (w // 2, 170), 0.85, ui.WHITE, 2, center=True)
+            hint = ("Show your hands, then pinch thumb + index on a key" if mode == "pinch"
+                    else "Show your hands above the keys")
+            ui.text(frame, hint, (w // 2, 170), 0.85, ui.WHITE, 2, center=True)
         cv2.imshow(ui.WINDOW, frame)
 
         # 5) Keyboard controls.
@@ -433,9 +533,12 @@ def run(cap, hand_tracker):
             player.set_instrument(INSTRUMENTS[(INSTRUMENTS.index(player.instrument) + 1) % len(INSTRUMENTS)])
             say(f"Sound: {player.instrument}")
         elif k == ord("f"):
-            all_fingers = not all_fingers
-            say("All 10 fingers play (one note per hand at a time)" if all_fingers
-                else "Index fingers only (most reliable)")
+            mode = MODES[(MODES.index(mode) + 1) % len(MODES)]
+            taps.down.clear()      # forget held keys from the old mode
+            pinch.down.clear()
+            say({"pinch": "Pinch mode: move to a key, touch thumb + index to play",
+                 "all": "10 fingers: dip a finger into a key (one note per hand at a time)",
+                 "index": "Index fingers: dip an index finger into a key"}[mode])
         elif k == ord("r"):
             if not recording:
                 recording, rec_start, rec = True, now, []

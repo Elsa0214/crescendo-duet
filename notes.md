@@ -142,3 +142,11 @@
   the webcam to only one program. Fixes: only one copy can run (a local port
   works as a lock), and if the camera sends only black for 2 s the screen
   explains why (other app using the camera / camera cover closed).
+- "Is there a better way to fix the problem?": the root problem is that one
+  webcam can't judge how deep a finger goes in the air, and there is no
+  touch feedback. New default: PINCH TO PLAY - move the hand so the blue key
+  is the one you want, touch thumb + index together = note (PinchDetector).
+  The gap uses MediaPipe's 3D world landmarks in metres, so it doesn't depend
+  on distance to the camera or hand angle. F cycles pinch / 10 fingers /
+  index fingers. Tests test_pinch + test_pinch_gap; fake-camera previews of
+  open / pinched / mode switch. 17 tests pass.

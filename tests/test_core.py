@@ -154,6 +154,42 @@ def test_warmup():
     assert taps.update({f: (0.05, 0.70)}, 0.7) == [0]   # after 0.5 s: plays
 
 
+def test_pinch():
+    from modes.air_piano import PinchDetector, note_range
+    notes = note_range("C4", "C6")
+    kb = Keyboard(notes, top=0.6, bottom=0.9, left=0.0, right=1.0)
+    p = PinchDetector(kb, close=0.035, open_=0.055, min_repeat_s=0.1)
+    w = 1 / 15
+    x_c4 = 0.5 * w                                       # middle of C4
+    assert p.update({"Right": (x_c4, 0.75, 0.08)}, 0.0) == []    # open hand: nothing
+    assert p.update({"Right": (x_c4, 0.75, 0.02)}, 0.1) == [0]   # pinch -> C4
+    assert p.update({"Right": (x_c4, 0.75, 0.01)}, 0.3) == []    # still pinched: no repeat
+    assert p.update({"Right": (x_c4, 0.75, 0.045)}, 0.4) == []   # half open (between lines): no repeat
+    assert p.held_keys() == {0}
+    assert p.update({"Right": (x_c4, 0.75, 0.07)}, 0.5) == []    # opens
+    assert p.update({"Right": (x_c4, 0.75, 0.02)}, 0.6) == [0]   # pinch again -> plays again
+    # Pinch far above the keyboard: nothing, and moving down while pinched doesn't play.
+    p2 = PinchDetector(kb, 0.035, 0.055, 0.1)
+    assert p2.update({"Left": (x_c4, 0.2, 0.02)}, 0.0) == []
+    assert p2.update({"Left": (x_c4, 0.75, 0.02)}, 0.2) == []
+    # Two hands pinch at the same time: two notes (chord).
+    p3 = PinchDetector(kb, 0.035, 0.055, 0.1)
+    both = p3.update({"Left": (x_c4, 0.75, 0.02), "Right": (4.5 * w, 0.75, 0.02)}, 0.0)
+    assert sorted(notes[k] for k in both) == ["C4", "G4"]
+    # Warm-up: a hand that just appeared pinched does not play.
+    p4 = PinchDetector(kb, 0.035, 0.055, 0.1, warmup_s=0.5)
+    assert p4.update({"Right": (x_c4, 0.75, 0.02)}, 0.0) == []
+
+
+def test_pinch_gap():
+    from types import SimpleNamespace as NS
+    from core.geometry import pinch_gap
+    world = [NS(x=0, y=0, z=0) for _ in range(21)]
+    world[4] = NS(x=0.0, y=0.0, z=0.0)
+    world[8] = NS(x=0.03, y=0.04, z=0.0)                 # 5 cm apart
+    assert abs(pinch_gap(world, None, 640, 480) - 0.05) < 1e-9
+
+
 def test_hand_labels():
     from types import SimpleNamespace as NS
     from core.geometry import hand_labels

@@ -27,6 +27,21 @@ def hand_size(landmarks, width, height):
     return max((dx * dx + dy * dy) ** 0.5, 1e-3)
 
 
+def pinch_gap(world_landmarks, landmarks, width, height):
+    """Distance between thumb tip (4) and index tip (8).
+
+    Uses MediaPipe's 3D "world" landmarks (in metres) when available, so the
+    gap is the same whether the hand is near/far or turned. Otherwise falls
+    back to the picture, divided by the hand size.
+    """
+    if world_landmarks:
+        a, b = world_landmarks[4], world_landmarks[8]
+        return ((a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z - b.z) ** 2) ** 0.5
+    a, b = landmarks[4], landmarks[8]
+    dx = (a.x - b.x) * width / height
+    return ((dx * dx + (a.y - b.y) ** 2) ** 0.5) / hand_size(landmarks, width, height) * 0.09
+
+
 def hand_labels(hand_landmarks, handedness, mirror=True):
     """A different name ("Left"/"Right") for every hand.
 

@@ -34,10 +34,18 @@ air_piano:
   # two xylophone mallets. With all 5 fingers the webcam (7-15 frames/s, fingers
   # hiding behind each other) kept playing notes nobody meant to play.
   # 4 thumb, 8 index, 12 middle, 16 ring, 20 pinky.
-  # Press F while playing to switch between these two finger modes.
-  fingertips: [8]                      # mode 1: index fingers only (most reliable)
-  all_fingertips: [4, 8, 12, 16, 20]   # mode 2: all 10 fingers (one note per hand at a time)
-  start_with_all_fingers: true
+  # How you play (press F while playing to switch):
+  #   pinch = move a hand so the blue key is the one you want, then touch
+  #           thumb + index together. Default: the webcam can't judge finger
+  #           depth in the air, but it sees two fingertips touching easily,
+  #           and you feel every note.
+  #   all   = tap: all 10 fingers dip into the keys (one note per hand at a time)
+  #   index = tap: only the two index fingers
+  start_mode: pinch
+  pinch_close_m: 0.035    # thumb-index gap (metres, 3D) below this -> plays
+  pinch_open_m: 0.055     # gap above this -> pinch open, can play again
+  fingertips: [8]                      # "index" mode
+  all_fingertips: [4, 8, 12, 16, 20]   # "all" mode
   # The thumb hangs lower than the other fingers when your hand is flat, so it
   # pressed keys by accident. It must go this much deeper than the others.
   thumb_extra_depth: 0.03
