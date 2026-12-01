@@ -61,8 +61,30 @@ def open_history():
     subprocess.Popen([sys.executable, "-m", "streamlit", "run", path("history.py")], cwd=path())
 
 
+def already_running():
+    """Only one copy of the app may run: Windows gives the webcam to one
+    program only, so a second copy got only black pictures (found in testing).
+    Holding a local network port works as a simple lock that disappears by
+    itself when the app closes. Returns True if another copy holds it."""
+    import socket
+    global _lock
+    _lock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        _lock.bind(("127.0.0.1", 47823))
+        return False
+    except OSError:
+        return True
+
+
 def main():
     ui.open_window()
+    if already_running():
+        img = ui.blank()
+        ui.text(img, "Crescendo Duet is already open in another window.", (640, 330), 0.9, ui.WHITE, 2, center=True)
+        ui.text(img, "Close it first (Q), then start again. Press any key.", (640, 375), 0.9, ui.GREY, 2, center=True)
+        cv2.imshow(ui.WINDOW, img)
+        cv2.waitKey(0)
+        return
     img = ui.blank()
     ui.text(img, "Starting camera and loading the hand model...", (640, 360), 1.0, ui.GOLD, 2, center=True)
     cv2.imshow(ui.WINDOW, img)

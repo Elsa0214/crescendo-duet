@@ -137,3 +137,8 @@
   F switches live between 10 fingers and index-only, so the more reliable
   mode is one key away. Blue preview = lowest finger of each hand. Checked
   with a fake-camera run (whole hand dropped into the keys -> only 1 note).
+- "The camera is all black": two copies of the app were running (Claude Code
+  started a new one while the old window was still open), and Windows gives
+  the webcam to only one program. Fixes: only one copy can run (a local port
+  works as a lock), and if the camera sends only black for 2 s the screen
+  explains why (other app using the camera / camera cover closed).

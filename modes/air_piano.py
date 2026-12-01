@@ -284,6 +284,7 @@ def run(cap, hand_tracker):
     guess_from = 0             # G guesses from the notes played after this index
     fps, last_frame = 0.0, None   # frames per second (shown at the top; more light = higher)
     all_fingers = P.get("start_with_all_fingers", False)   # F switches: all 10 / index only
+    dark_since = None          # when the camera started sending only black pictures
     message, message_until = "", 0.0
     t_start = time.monotonic()
     # Tuning help: with CRESCENDO_DEBUG=1, write every frame's finger numbers
@@ -310,6 +311,12 @@ def run(cap, hand_tracker):
         if not ok:
             break
         now = time.monotonic()
+        # A webcam that another app is using (or that is covered) sends black
+        # pictures. Remember since when, to show a hint instead of a black screen.
+        if frame.mean() < 8:
+            dark_since = dark_since or now
+        else:
+            dark_since = None
         result = hand_tracker.detect(frame)      # detect before mirroring
         if mirror:
             frame = cv2.flip(frame, 1)
@@ -410,7 +417,11 @@ def run(cap, hand_tracker):
             ui.panel(frame, 0, 48, w, 60 + 26 * len(lines), 0.55)
             for n, line in enumerate(lines):
                 ui.text(frame, line, (15, 74 + 26 * n), 0.6, ui.WHITE, 1)
-        if not result.hand_landmarks:
+        if dark_since and now - dark_since > 2:
+            ui.text(frame, "The camera only shows black.", (w // 2, 150), 0.85, ui.WHITE, 2, center=True)
+            ui.text(frame, "Close other apps using the camera (Teams, Zoom, browser,", (w // 2, 190), 0.6, ui.GREY, 1, center=True)
+            ui.text(frame, "another Crescendo window) or open the camera cover.", (w // 2, 215), 0.6, ui.GREY, 1, center=True)
+        elif not result.hand_landmarks:
             ui.text(frame, "Show your hands above the keys", (w // 2, 170), 0.85, ui.WHITE, 2, center=True)
         cv2.imshow(ui.WINDOW, frame)
 
