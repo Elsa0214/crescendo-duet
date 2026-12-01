@@ -5,7 +5,7 @@ Claude Code ticks these off. Scope: Air Piano only (Dance mode dropped 2026-11-3
 ## Setup + live hand tracking
 - [x] venv, requirements, folder structure, config.yaml
 - [x] Webcam in an OpenCV window with hand skeletons (menu → [2])
-- [ ] Install Git, create the GitHub repo, first commit  ← you
+- [x] Install Git, create the GitHub repo, first commit (github.com/Elsa0214/crescendo-duet, 2026-12-01)
 
 ## Air Piano
 - [x] 10 see-through keys C4-E5 over the webcam

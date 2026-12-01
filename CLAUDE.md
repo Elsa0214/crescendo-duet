@@ -11,7 +11,8 @@ Checklist: `PLAN.md`. Prompt log for the Unit 15 reflection: `notes.md`.
 Build one small step at a time; each step must end in something runnable.
 
 ## Setup / run
-- Python 3.11, venv in `.venv` (Windows, PowerShell). Git is not installed yet.
+- Python 3.11, venv in `.venv` (Windows, PowerShell). Git installed 2026-12-01;
+  repo https://github.com/Elsa0214/crescendo-duet (public, branch main).
 - Install: `.venv\Scripts\python -m pip install -r requirements.txt`
 - Run: `.venv\Scripts\python main.py` (menu) · `streamlit run history.py`
 - Tests (no webcam needed): `.venv\Scripts\python tests\test_core.py`
