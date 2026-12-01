@@ -33,8 +33,11 @@ air_piano:
   # POINTER STYLE (chosen 2026-12-01): only the two index fingers play, like
   # two xylophone mallets. With all 5 fingers the webcam (7-15 frames/s, fingers
   # hiding behind each other) kept playing notes nobody meant to play.
-  # 4 thumb, 8 index, 12 middle, 16 ring, 20 pinky - e.g. [4, 8, 12, 16, 20] for all.
-  fingertips: [8]
+  # 4 thumb, 8 index, 12 middle, 16 ring, 20 pinky.
+  # Press F while playing to switch between these two finger modes.
+  fingertips: [8]                      # mode 1: index fingers only (most reliable)
+  all_fingertips: [4, 8, 12, 16, 20]   # mode 2: all 10 fingers (one note per hand at a time)
+  start_with_all_fingers: true
   # The thumb hangs lower than the other fingers when your hand is flat, so it
   # pressed keys by accident. It must go this much deeper than the others.
   thumb_extra_depth: 0.03

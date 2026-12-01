@@ -132,3 +132,8 @@
   two hands, name them by position on screen (`geometry.hand_labels`). Test
   `test_hand_labels` + a fake-camera run with two "Right" hands (both play).
   15 tests pass.
+- "Can I have five fingers from each hand?": yes - all 10 fingers again, now
+  with the faster camera, the hand-label fix and one note per hand at a time.
+  F switches live between 10 fingers and index-only, so the more reliable
+  mode is one key away. Blue preview = lowest finger of each hand. Checked
+  with a fake-camera run (whole hand dropped into the keys -> only 1 note).

@@ -8,6 +8,7 @@ How a tap works (the "two lines" trick, called hysteresis):
 
 Keys: R = record on/off, P = play back, S = save melody (AI names it),
       G = guess the song you played and play the real version,
+      F = switch between all 10 fingers and index fingers only,
       I = change instrument, Q or Esc = end session.
 """
 
@@ -282,6 +283,7 @@ def run(cap, hand_tracker):
     saved = []                 # melodies saved this session
     guess_from = 0             # G guesses from the notes played after this index
     fps, last_frame = 0.0, None   # frames per second (shown at the top; more light = higher)
+    all_fingers = P.get("start_with_all_fingers", False)   # F switches: all 10 / index only
     message, message_until = "", 0.0
     t_start = time.monotonic()
     # Tuning help: with CRESCENDO_DEBUG=1, write every frame's finger numbers
@@ -320,7 +322,7 @@ def run(cap, hand_tracker):
         labels = g.hand_labels(result.hand_landmarks, result.handedness, mirror)
         for hand_lms, label in zip(result.hand_landmarks, labels):
             size = g.hand_size(hand_lms, w, h)
-            for tip in P["fingertips"]:
+            for tip in (P["all_fingertips"] if all_fingers else P["fingertips"]):
                 lm = hand_lms[tip]
                 x = 1 - lm.x if mirror else lm.x
                 sx, sy = smooth((label, tip), x, lm.y)
@@ -358,15 +360,17 @@ def run(cap, hand_tracker):
             playback = (start, events, i) if i < len(events) else None
 
         # 4) Draw everything.
-        # Light blue = the key under a finger that is near the keys and not
-        # pressing yet: shows where the note WILL be before you dip.
-        hover = set()
+        # Light blue = where the note WILL be before you dip: for each hand,
+        # the key under its LOWEST finger that is near the keys (that finger
+        # is the one most likely to play next). One blue key per hand.
+        lowest = {}            # hand -> (y, key)
         for fid, vals in fingers.items():
             x, y = vals[0], vals[1]
             if kb.top - 0.25 < y < kb.bottom and fid not in taps.down:
                 k = kb.key_at(x, max(y, kb.top + 0.01))
-                if k is not None:
-                    hover.add(k)
+                if k is not None and y > lowest.get(fid[0], (-1, None))[0]:
+                    lowest[fid[0]] = (y, k)
+        hover = {k for _, k in lowest.values()}
         draw_keyboard(frame, kb, taps.held_keys(), flash, now, hover)
 
         # Fingertips: gold dot = hovering, red = this finger is playing.
@@ -390,11 +394,12 @@ def run(cap, hand_tracker):
         ui.panel(frame, 0, 0, w, 46, 0.6)
         ui.text(frame, "AIR PIANO", (15, 31), 0.8, ui.GOLD, 2)
         ui.text(frame, f"sound: {player.instrument}", (175, 31), 0.6, ui.WHITE, 1)
-        ui.text(frame, f"notes: {len(played)}    {fps:.0f} fps", (w - 15, 31), 0.6, ui.GREY, 1, right=True)
+        ui.text(frame, f"{'10 fingers' if all_fingers else 'index fingers'}   notes: {len(played)}   {fps:.0f} fps",
+                (w - 15, 31), 0.6, ui.GREY, 1, right=True)
 
         # Bottom bar: the keyboard controls.
         ui.panel(frame, 0, h - 34, w, h, 0.6)
-        ui.text(frame, "R record    P play    S save    G guess song    I sound    Q end",
+        ui.text(frame, "R record   P play   S save   G guess song   F fingers   I sound   Q end",
                 (w // 2, h - 11), 0.55, ui.GREY, 1, center=True)
 
         if recording:   # red dot in the middle of the top bar
@@ -406,7 +411,7 @@ def run(cap, hand_tracker):
             for n, line in enumerate(lines):
                 ui.text(frame, line, (15, 74 + 26 * n), 0.6, ui.WHITE, 1)
         if not result.hand_landmarks:
-            ui.text(frame, "Show your index fingers above the keys", (w // 2, 170), 0.85, ui.WHITE, 2, center=True)
+            ui.text(frame, "Show your hands above the keys", (w // 2, 170), 0.85, ui.WHITE, 2, center=True)
         cv2.imshow(ui.WINDOW, frame)
 
         # 5) Keyboard controls.
@@ -416,6 +421,10 @@ def run(cap, hand_tracker):
         if k == ord("i"):
             player.set_instrument(INSTRUMENTS[(INSTRUMENTS.index(player.instrument) + 1) % len(INSTRUMENTS)])
             say(f"Sound: {player.instrument}")
+        elif k == ord("f"):
+            all_fingers = not all_fingers
+            say("All 10 fingers play (one note per hand at a time)" if all_fingers
+                else "Index fingers only (most reliable)")
         elif k == ord("r"):
             if not recording:
                 recording, rec_start, rec = True, now, []
