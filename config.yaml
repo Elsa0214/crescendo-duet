@@ -9,11 +9,22 @@ camera:
 
 air_piano:
   notes: [C4, D4, E4, F4, G4, A4, B4, C5, D5, E5]   # 10 white keys
-  keyboard_top: 0.60      # where the tops of the keys are
-  keyboard_bottom: 0.97   # where the keys end
-  press_depth: 0.045      # a fingertip must go this far below the key top to play
-  release_depth: 0.015    # ...and come back above this line before it can play again
+  # Keyboard size and position. Smaller = less hand movement.
+  # (First version 0.02-0.98 wide / 0.60-0.97 tall, then 0.20-0.80 / 0.62-0.88:
+  #  both still "too big to play" in the live tests.)
+  keyboard_left: 0.30     # left edge of the keyboard
+  keyboard_right: 0.70    # right edge  -> keyboard uses the middle 40% of the width
+  keyboard_top: 0.64      # where the tops of the keys are
+  keyboard_bottom: 0.84   # where the keys end
+  # Live test 2026-12-01: notes played by accident with 0.045 / 0.015 and the
+  # thumb on, so the press line is deeper and the gap between the lines bigger.
+  # (0.07 / 0.03 was too hard: only 5 notes in 24 s, so a middle value now.)
+  press_depth: 0.06       # a fingertip must go this far below the key top to play
+  release_depth: 0.025    # ...and come back above this line before it can play again
   fingertips: [4, 8, 12, 16, 20]   # thumb, index, middle, ring, pinky tips
+  # The thumb hangs lower than the other fingers when your hand is flat, so it
+  # pressed keys by accident. It must go this much deeper than the others.
+  thumb_extra_depth: 0.03
   smoothing: 0.55         # 0 = raw (jittery), closer to 1 = smoother but slower
   min_repeat_ms: 120      # the same finger can't play twice faster than this
   key_opacity: 0.35       # how see-through the keys are

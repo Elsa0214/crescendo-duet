@@ -7,6 +7,7 @@ How a tap works (the "two lines" trick, called hysteresis):
     again. The gap between the two lines stops one tap from playing twice.
 
 Keys: R = record on/off, P = play back, S = save melody (AI names it),
+      G = guess the song you played and play the real version,
       I = change instrument, Q or Esc = end session.
 """
 
@@ -20,7 +21,7 @@ from datetime import datetime
 import cv2
 
 from core import geometry as g
-from core import logger, recap, ui
+from core import logger, recap, songs, ui
 from core.config import CFG, path
 from core.sound import INSTRUMENTS, Player
 
@@ -50,24 +51,34 @@ class Keyboard:
 class TapDetector:
     """Turns fingertip positions into key presses (see the top of this file)."""
 
-    def __init__(self, keyboard, press_depth, release_depth, min_repeat_s):
+    THUMB = 4   # MediaPipe landmark number of the thumb tip
+
+    def __init__(self, keyboard, press_depth, release_depth, min_repeat_s, thumb_extra=0.0):
         self.kb = keyboard
         self.press_y = keyboard.top + press_depth
         self.release_y = keyboard.top + release_depth
+        self.thumb_extra = thumb_extra
         self.min_repeat = min_repeat_s
         self.down = {}         # finger -> key index it is holding
         self.last_press = {}   # finger -> time of its last press
+
+    def lines_for(self, fid):
+        """(press line, release line) for one finger. fid = (hand, landmark).
+        The thumb's lines are lower, because it naturally hangs lower."""
+        extra = self.thumb_extra if fid[1] == self.THUMB else 0.0
+        return self.press_y + extra, self.release_y + extra
 
     def update(self, fingers, now):
         """fingers: {finger_id: (x, y)}. Returns the key indexes pressed now."""
         pressed = []
         for fid, (x, y) in fingers.items():
+            press_y, release_y = self.lines_for(fid)
             if fid in self.down:
-                if y < self.release_y:          # lifted above the release line
+                if y < release_y:               # lifted above the release line
                     del self.down[fid]
                 continue
             too_soon = now - self.last_press.get(fid, -1e9) < self.min_repeat
-            in_keys = self.press_y < y < self.kb.bottom + 0.05
+            in_keys = press_y < y < self.kb.bottom + 0.05
             key = self.kb.key_at(x)
             if in_keys and key is not None and not too_soon:
                 self.down[fid] = key
@@ -117,8 +128,10 @@ def save_melody(events, instrument):
 
 def run(cap, hand_tracker):
     notes = P["notes"]
-    kb = Keyboard(notes, P["keyboard_top"], P["keyboard_bottom"])
-    taps = TapDetector(kb, P["press_depth"], P["release_depth"], P["min_repeat_ms"] / 1000)
+    kb = Keyboard(notes, P["keyboard_top"], P["keyboard_bottom"],
+                  P.get("keyboard_left", 0.02), P.get("keyboard_right", 0.98))
+    taps = TapDetector(kb, P["press_depth"], P["release_depth"], P["min_repeat_ms"] / 1000,
+                       P.get("thumb_extra_depth", 0.0))
     smooth = g.Smoother(P["smoothing"])
     instrument = P["instrument"] if P["instrument"] in INSTRUMENTS else "piano"
     player = Player(notes, instrument)
@@ -130,6 +143,7 @@ def run(cap, hand_tracker):
     last_rec = []              # the last finished recording
     playback = None            # (start time, events) while playing back
     saved = []                 # melodies saved this session
+    guess_from = 0             # G guesses from the notes played after this index
     message, message_until = "", 0.0
     t_start = time.monotonic()
 
@@ -185,12 +199,15 @@ def run(cap, hand_tracker):
 
         # 4) Draw everything.
         draw_keyboard(frame, kb, taps.held_keys(), flash, now)
-        for (x, y) in fingers.values():
-            cv2.circle(frame, (int(x * w), int(y * h)), 9, ui.GOLD, 2, cv2.LINE_AA)
+        # Fingertip circles: red = below the press line (this finger is
+        # "pressing"), gold = above it. Helps you see which finger plays.
+        for fid, (x, y) in fingers.items():
+            colour = ui.RED if y > taps.lines_for(fid)[0] else ui.GOLD
+            cv2.circle(frame, (int(x * w), int(y * h)), 9, colour, 2, cv2.LINE_AA)
         ui.panel(frame, 0, 0, w, 50, 0.55)
         ui.text(frame, f"AIR PIANO  |  sound: {player.instrument}  |  notes: {len(played)}",
                 (15, 33), 0.75, ui.GOLD)
-        ui.text(frame, "R record  P play  S save  I sound  Q end", (w - 520, 33), 0.65, ui.GREY, 1)
+        ui.text(frame, "R record  P play  S save  G guess song  I sound  Q end", (w - 640, 33), 0.6, ui.GREY, 1)
         if recording:
             cv2.circle(frame, (w - 40, 85), 12, (0, 0, 255), -1)
             ui.text(frame, f"REC {now - rec_start:4.1f}s", (w - 175, 93), 0.7, ui.RED)
@@ -221,6 +238,20 @@ def run(cap, hand_tracker):
                 playback = (now, last_rec, 0)
             else:
                 say("Nothing recorded yet: press R, play, press R again")
+        elif k == ord("g"):
+            # Use the last recording if there is one, otherwise everything
+            # played since the last guess (so R is not needed).
+            mine = [e["note"] for e in last_rec] if last_rec else played[guess_from:]
+            guess_from = len(played)
+            name, score = songs.guess(mine)
+            if len(mine) < 4:
+                say("Play at least 4 notes of a song, then press G")
+            elif name:
+                say(f"Sounds like: {name} ({score:.0%} match) - here is how it goes...", 12)
+                playback = (now + 1.0, songs.events(name), 0)   # starts after 1 s
+            else:
+                say(f"I don't know that one ({len(mine)} notes). Songs I know: "
+                    "Twinkle, Ode to Joy, Mary's Lamb, Jingle Bells, Happy Birthday...", 8)
         elif k == ord("s"):
             if not last_rec:
                 say("Record a melody first (R ... R), then press S")

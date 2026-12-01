@@ -71,5 +71,33 @@
     its own header row. It deleted the extra column.
 - Privacy choice: the repo keeps placeholders for the sheet URL and email;
   the real values only live in n8n and in `.env` (which Git ignores).
-- Lesson: the LLM email happily praised the test row "Test from Claude
+- Lesson (n8n): the LLM email happily praised the test row "Test from Claude
   (delete me)" as a real melody - again, it can't tell test data from real.
+
+## 2026-12-01 – First live webcam tests (tuning)
+- Test 1 (32 s, 35 notes): worked, but "the keyboard is too big to play".
+  Fix: keyboard now uses the middle 60% of the width and is shorter
+  (new `keyboard_left` / `keyboard_right` in config.yaml).
+- Test 2 (136 s, 117 notes): the session never reached the Google Sheet.
+  Cause: the upload runs in a background thread, and closing the window ended
+  the program before it finished. Fix: `logger.wait_for_uploads()` before
+  quitting. A bug the fake-camera tests could not find.
+- "Sometimes it plays a key although I didn't press": every fingertip counts,
+  so a sagging thumb or resting finger played notes. Fix: deeper press line,
+  bigger gap between press/release lines, and fingertip circles turn red when
+  a finger is low enough to play, so you can see which finger caused it.
+- Test 3 (24 s, 5 notes) + "the thumb is not working": I had switched the
+  thumb off and the line was now too deep. Fix: thumb back on with its own,
+  slightly deeper line (`thumb_extra_depth`), press line halfway between.
+  New test `test_thumb_needs_deeper_tap` (9 tests pass).
+- Test 4 (55 s, 88 notes): much better.
+- Lesson: the numbers that feel right can only be found by playing; each
+  change was one small step, tested live, then adjusted again.
+- "The keyboard is still too big": now the middle 40% of the width, 20% tall.
+- New feature from my idea while testing: "can I play a piece and it tells me
+  what it is / gives me the sound?" -> G key + `core/songs.py`. It compares my
+  notes with 8 public-domain songs using difflib (similarity 0..1), also by
+  the steps between notes so a song started on another key is still found,
+  then plays the real version on the keys. Chose this over asking the LLM,
+  because a small local model is bad at recognising tunes from note names.
+  New test `test_song_guess` (10 tests pass). Test 5: 56 s, 137 notes.

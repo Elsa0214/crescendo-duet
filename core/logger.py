@@ -47,6 +47,9 @@ def send_to_n8n(row):
         return f"n8n: could not send ({e.__class__.__name__})"
 
 
+_uploads = []   # background upload threads that may still be running
+
+
 def log_session(row, on_done=None):
     """Save locally right away; send to n8n in the background (no freezing)."""
     save_local(row)
@@ -57,7 +60,17 @@ def log_session(row, on_done=None):
         if on_done:
             on_done(msg)
 
-    threading.Thread(target=work, daemon=True).start()
+    t = threading.Thread(target=work, daemon=True)
+    t.start()
+    _uploads.append(t)
+
+
+def wait_for_uploads(timeout=10):
+    """Call before the app quits. Background threads are killed when the
+    program ends, so without this a session could be lost if you close the
+    window right after playing (found in the first live test)."""
+    for t in _uploads:
+        t.join(timeout)
 
 
 def load_sessions():

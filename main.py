@@ -105,6 +105,8 @@ def main():
     finally:
         cap.release()
         cv2.destroyAllWindows()
+        from core import logger
+        logger.wait_for_uploads()   # let the last session reach n8n first
 
 
 if __name__ == "__main__":
