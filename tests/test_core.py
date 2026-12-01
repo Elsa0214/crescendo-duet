@@ -45,6 +45,22 @@ def test_key_at():
     assert kb.key_at(1.2) is None
 
 
+def test_black_keys():
+    from modes.air_piano import note_range
+    notes = note_range("C4", "C6")
+    assert len(notes) == 25 and notes[1] == "C#4" and notes[-1] == "C6"
+    assert len(note_range("C4", "C6", black_keys=False)) == 15
+    kb = Keyboard(notes, top=0.6, bottom=0.9, left=0.0, right=1.0)
+    w = 1 / 15                                   # one white key
+    assert kb.key_at(0.5 * w, 0.65) == 0         # middle of C4 -> C4
+    assert kb.key_at(1.0 * w, 0.65) == 1         # border C4|D4, top part -> C#4
+    assert kb.key_at(1.0 * w, 0.85) in (0, 2)    # same x but below the black key -> white
+    assert notes[kb.key_at(3.0 * w, 0.65)] in ("E4", "F4")   # border E|F: no black key there
+    assert kb.key_at(14.5 * w, 0.65) == 24       # last key -> C6
+    assert notes[kb.key_at(4.0 * w, 0.65)] == "F#4"         # border F|G
+    assert notes[kb.key_at(5.0 * w, 0.65)] == "G#4"         # border G|A
+
+
 def test_tap_plays_once_until_lifted():
     _, taps = make_taps()
     f = ("Right", 8)
@@ -102,6 +118,40 @@ def test_one_note_per_hand():
     taps.update({ring: (0.55, 0.5)}, 0.60)
     both = taps.update({("Left", 8): (0.05, 0.7), ring: (0.55, 0.7)}, 0.70)
     assert sorted(both) == [0, 5]
+
+
+def test_bend_mode():
+    kb = Keyboard(NOTES, top=0.6, bottom=0.97, left=0.0, right=1.0)
+    bend = {"press": 0.12, "release": 0.05, "adapt": 2.0}
+    taps = TapDetector(kb, 0.05, 0.02, 0.1, bend=bend)
+    f = ("Right", 8)
+    # Hand hovers over the keys, finger relaxed (bend 0.3): learns "relaxed".
+    for i in range(10):
+        assert taps.update({f: (0.45, 0.70, 0.30)}, i * 0.03) == []
+    # Whole hand moves DOWN a lot, finger not bending: no note.
+    assert taps.update({f: (0.45, 0.85, 0.30)}, 0.33) == []
+    # Whole hand moves SIDEWAYS: no note.
+    assert taps.update({f: (0.15, 0.85, 0.31)}, 0.36) == []
+    # Finger bends quickly: plays the key under it (x 0.15 -> D4).
+    assert taps.update({f: (0.15, 0.86, 0.45)}, 0.40) == [1]
+    assert taps.update({f: (0.15, 0.86, 0.46)}, 0.45) == []     # held: no repeat
+    taps.update({f: (0.15, 0.85, 0.31)}, 0.60)                  # straightens
+    assert taps.update({f: (0.15, 0.86, 0.45)}, 0.80) == [1]    # taps again
+    # A finger that sags SLOWLY never plays (relaxed bend follows it).
+    taps.update({f: (0.15, 0.85, 0.30)}, 1.0)
+    out = [taps.update({f: (0.15, 0.85, 0.30 + 0.005 * i)}, 1.0 + i * 0.03) for i in range(1, 40)]
+    assert all(o == [] for o in out)
+
+
+def test_warmup():
+    kb = Keyboard(NOTES, top=0.6, bottom=0.97, left=0.0, right=1.0)
+    taps = TapDetector(kb, 0.05, 0.02, 0.1, warmup_s=0.5)
+    f = ("Right", 8)
+    assert taps.update({f: (0.05, 0.70)}, 0.0) == []    # hand appears already low: no note
+    taps.update({f: (0.05, 0.50)}, 0.3)                 # lifts
+    assert taps.update({f: (0.05, 0.70)}, 0.4) == []    # still warming up
+    taps.update({f: (0.05, 0.50)}, 0.5)
+    assert taps.update({f: (0.05, 0.70)}, 0.7) == [0]   # after 0.5 s: plays
 
 
 def test_song_guess():

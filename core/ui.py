@@ -30,13 +30,19 @@ def window_closed():
         return True
 
 
-def text(img, s, org, scale=0.8, color=WHITE, thickness=2, center=False):
-    """Text with a dark outline so it is readable on any background."""
+def text(img, s, org, scale=0.8, color=WHITE, thickness=2, center=False, right=False):
+    """Text with a dark outline so it is readable on any background.
+    center=True: org is the middle of the text; right=True: org is its right end."""
     font = cv2.FONT_HERSHEY_SIMPLEX
-    if center:
+    if center or right:
         (w, _), _ = cv2.getTextSize(s, font, scale, thickness)
-        org = (int(org[0] - w / 2), org[1])
-    cv2.putText(img, s, org, font, scale, (0, 0, 0), thickness + 3, cv2.LINE_AA)
+        org = (int(org[0] - (w / 2 if center else w)), org[1])
+    # Dark outline: the same text in black, shifted 1-2 px in every direction.
+    # (A thicker black stroke spaces the letters wider, so its last letter
+    # stuck out as a "ghost" letter next to the text.)
+    d = 1 if scale < 0.75 else 2
+    for dx, dy in ((-d, 0), (d, 0), (0, -d), (0, d), (-d, -d), (d, d), (-d, d), (d, -d)):
+        cv2.putText(img, s, (org[0] + dx, org[1] + dy), font, scale, (0, 0, 0), thickness, cv2.LINE_AA)
     cv2.putText(img, s, org, font, scale, color, thickness, cv2.LINE_AA)
 
 

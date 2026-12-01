@@ -14,6 +14,28 @@ HAND_CONNECTIONS = [
 ]
 
 
+# The knuckle each fingertip bends around (for "bend" tap detection).
+KNUCKLE = {4: 2, 8: 5, 12: 9, 16: 13, 20: 17}
+
+
+def hand_size(landmarks, width, height):
+    """Wrist-to-middle-knuckle distance (in image heights). Dividing by this
+    makes the bend the same whether your hand is near or far from the camera."""
+    a, b = landmarks[0], landmarks[9]
+    dx = (a.x - b.x) * width / height
+    dy = a.y - b.y
+    return max((dx * dx + dy * dy) ** 0.5, 1e-3)
+
+
+def scale_for_display(frame, height):
+    """Make the (small, fast) camera picture bigger for the window only.
+    Landmarks are 0..1 fractions, so they still fit after scaling."""
+    if not height or frame.shape[0] == height:
+        return frame
+    f = height / frame.shape[0]
+    return cv2.resize(frame, None, fx=f, fy=f, interpolation=cv2.INTER_LINEAR)
+
+
 def to_pixels(landmarks, width, height, mirror=False):
     """Convert MediaPipe's 0..1 landmark coordinates to pixel (x, y) tuples."""
     pts = []

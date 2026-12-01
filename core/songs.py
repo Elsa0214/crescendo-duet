@@ -10,13 +10,18 @@ How the guess works (no AI needed):
   4. The best song wins if its score is high enough.
 
 Songs are written as note names; "-" after a note means it is held twice as
-long (only used for playback). All songs use the 10 white keys C4-E5 and are
+long (only used for playback). All songs fit on the keyboard (C4-C6) and are
 old public-domain tunes.
 """
 
 from difflib import SequenceMatcher
 
-KEYS = ["C4", "D4", "E4", "F4", "G4", "A4", "B4", "C5", "D5", "E5"]
+NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
+
+def semitone(note):
+    """'C4' -> 48, 'C#4' -> 49 ... (one number per piano key, black keys too)."""
+    return int(note[-1]) * 12 + NAMES.index(note[:-1])
 
 SONGS = {
     "Twinkle Twinkle Little Star":
@@ -57,8 +62,8 @@ def parse(song):
 
 
 def steps(notes):
-    """The jumps between notes, in white keys: C4 E4 D4 -> [2, -1]."""
-    idx = [KEYS.index(n) for n in notes if n in KEYS]
+    """The jumps between notes, in semitones (piano keys): C4 E4 D4 -> [4, -2]."""
+    idx = [semitone(n) for n in notes]
     return [b - a for a, b in zip(idx, idx[1:])]
 
 

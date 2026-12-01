@@ -3,34 +3,62 @@
 
 camera:
   index: 0            # 0 = built-in webcam; try 1 if you use an external one
-  width: 1280
-  height: 720
+  # Measured on this laptop: 1280x720 gives only 10 frames/s (too laggy for
+  # tapping), 640x480 gives 15 (30 in good light). Hand tracking doesn't need
+  # HD - MediaPipe shrinks the picture anyway. The window shows it scaled up.
+  width: 640
+  height: 480
+  display_height: 720     # the window size (only for showing, not for tracking)
   mirror: true        # selfie view, so moving your right hand moves it on the right
 
 air_piano:
-  notes: [C4, D4, E4, F4, G4, A4, B4, C5, D5, E5]   # 10 white keys
+  # Keys: 2 octaves with black keys = 15 white + 10 black (was 10 white keys
+  # C4-E5: "too few keys" in the live test).
+  lowest_note: C4
+  highest_note: C6
+  black_keys: true
   # Keyboard size and position. Smaller = less hand movement.
   # (First version 0.02-0.98 wide / 0.60-0.97 tall, then 0.20-0.80 / 0.62-0.88:
   #  both still "too big to play" in the live tests.)
-  keyboard_left: 0.30     # left edge of the keyboard
-  keyboard_right: 0.70    # right edge  -> keyboard uses the middle 40% of the width
-  keyboard_top: 0.64      # where the tops of the keys are
-  keyboard_bottom: 0.84   # where the keys end
+  #  With pointer style (2 index fingers) + 2 octaves it was then too small.)
+  keyboard_left: 0.08     # left edge of the keyboard
+  keyboard_right: 0.92    # right edge  -> keyboard uses 84% of the width
+  keyboard_top: 0.58      # where the tops of the keys are
+  keyboard_bottom: 0.90   # where the keys end
   # Live test 2026-12-01: notes played by accident with 0.045 / 0.015 and the
   # thumb on, so the press line is deeper and the gap between the lines bigger.
   # (0.07 / 0.03 was too hard: only 5 notes in 24 s, so a middle value now.)
-  press_depth: 0.06       # a fingertip must go this far below the key top to play
-  release_depth: 0.025    # ...and come back above this line before it can play again
-  fingertips: [4, 8, 12, 16, 20]   # thumb, index, middle, ring, pinky tips
+  press_depth: 0.05       # a fingertip must go this far below the key top to play
+  release_depth: 0.015    # ...and come back above this line before it can play again
+  # POINTER STYLE (chosen 2026-12-01): only the two index fingers play, like
+  # two xylophone mallets. With all 5 fingers the webcam (7-15 frames/s, fingers
+  # hiding behind each other) kept playing notes nobody meant to play.
+  # 4 thumb, 8 index, 12 middle, 16 ring, 20 pinky - e.g. [4, 8, 12, 16, 20] for all.
+  fingertips: [8]
   # The thumb hangs lower than the other fingers when your hand is flat, so it
   # pressed keys by accident. It must go this much deeper than the others.
   thumb_extra_depth: 0.03
-  smoothing: 0.55         # 0 = raw (jittery), closer to 1 = smoother but slower
+  smoothing: 0.4          # 0 = raw (jittery), closer to 1 = smoother but slower (was 0.55: too laggy)
   min_repeat_ms: 120      # the same finger can't play twice faster than this
   # One tap played several notes, because the fingers next to the tapping one
   # dip along. Now only the deepest finger of a hand plays, and the hand's
   # other fingers can't play for this long. 0 = off (allows one-hand chords).
   one_note_per_hand_ms: 150
+
+  # How a tap is detected:
+  #   line = fingertip goes below the press line (simple, but moving your hand
+  #          down or sideways also played notes by accident)
+  #   bend = the finger bends quickly at its knuckle (moving the whole hand
+  #          doesn't bend fingers, so it can't play). Numbers are in hand sizes.
+  # Pointer style uses "line": dip the index finger into the keys = one note.
+  # ("bend" was tried in the live test and missed real taps at 7 frames/s.)
+  tap_mode: line
+  # Tuned from the debug log of a real session (data/debug_fingers.csv):
+  # real taps bent 0.25+, accidental notes got through at 0.12-0.15.
+  bend_press: 0.18        # bend this much more than relaxed -> plays
+  bend_release: 0.08      # straighten back below this -> can play again
+  bend_adapt: 2.0         # how fast "relaxed" follows slow changes (per second; 2 = ~0.5 s)
+  warmup_s: 0.5           # a finger that just appeared can't play yet (it played by accident)
   key_opacity: 0.35       # how see-through the keys are
   instrument: piano       # piano, music_box or synth (press I to switch)
 

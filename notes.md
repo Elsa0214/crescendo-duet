@@ -108,3 +108,22 @@
   until lifted (`one_note_per_hand_ms`). Two-hand chords still work.
   New test `test_one_note_per_hand` (11 tests pass). Test 6: 230 s, 208 notes
   (0.9 notes/s instead of 2.4 before -> far fewer accidental notes).
+- Debug log (numbers only) showed the real problem: the app ran at only
+  7-10 frames/s. The webcam gives just 10 fps at 1280x720. Fixes: camera at
+  640x480 (15 fps, 30 in good light) shown scaled up, and a background thread
+  that reads the camera while the app works on the previous frame.
+- Tried "bend" detection (finger bending at the knuckle instead of the
+  fingertip's height). At 7 fps it missed real taps (nothing for 110 s).
+- Honest conclusion: a webcam in the air can't feel like a real piano (no
+  touch feedback, slow camera, fingers hide behind each other). I chose a
+  reliable "pointer style": only the two index fingers play, like mallets.
+- "Too few keys / need black keys / bigger": 2 octaves C4-C6 with 10 black
+  keys in the real piano layout, keyboard 84% wide. New test test_black_keys
+  (my first two versions of that test had wrong expected values; the code was
+  right - checking the test itself matters too).
+- UI polish: light-blue key = where the note WILL play before you dip, big
+  note name after each tap, clean top/bottom bars, soft grey hand skeleton.
+  Found + fixed by rendering previews: hints overlapped the title after the
+  camera change, and outlined text had "ghost" letters (a thicker black
+  stroke spaces letters wider) - now the outline is drawn with shifted copies.
+  14 tests pass.

@@ -13,6 +13,7 @@ Keys: R = record on/off, P = play back, S = save melody (AI names it),
 
 import json
 import os
+import textwrap
 import threading
 import time
 from collections import Counter
@@ -28,24 +29,60 @@ from core.sound import INSTRUMENTS, Player
 P = CFG["air_piano"]
 
 
-class Keyboard:
-    """Where the keys are. Everything is in 0..1 image coordinates."""
+NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
-    def __init__(self, notes, top, bottom, left=0.02, right=0.98):
+
+def note_range(lowest, highest, black_keys=True):
+    """'C4', 'C6' -> ['C4', 'C#4', 'D4', ... 'C6'] (without the '#' ones if black_keys is off)."""
+    def number(n):
+        return int(n[-1]) * 12 + NAMES.index(n[:-1])
+    out = [f"{NAMES[i % 12]}{i // 12}" for i in range(number(lowest), number(highest) + 1)]
+    return out if black_keys else [n for n in out if "#" not in n]
+
+
+class Keyboard:
+    """Where the keys are, like a real piano. Everything is in 0..1 image coordinates.
+
+    White keys sit side by side. Black keys ('#' notes) are narrower and sit
+    on the border between two white keys, covering only the top part.
+    """
+
+    def __init__(self, notes, top, bottom, left=0.02, right=0.98,
+                 black_width=0.55, black_height=0.6):
         self.notes, self.top, self.bottom = notes, top, bottom
         self.left, self.right = left, right
-        self.key_w = (right - left) / len(notes)
+        self.white = [i for i, n in enumerate(notes) if "#" not in n]
+        self.key_w = (right - left) / len(self.white)          # width of a white key
+        self.black_bottom = top + black_height * (bottom - top)
+        self.x = {}                                            # note index -> (x0, x1)
+        for pos, i in enumerate(self.white):
+            self.x[i] = (left + pos * self.key_w, left + (pos + 1) * self.key_w)
+        self.black = []
+        for i, n in enumerate(notes):
+            if "#" in n and i > 0 and i - 1 in self.x:         # sits right of the white key before it
+                border = self.x[i - 1][1]
+                half = black_width * self.key_w / 2
+                self.x[i] = (border - half, border + half)
+                self.black.append(i)
 
-    def key_at(self, x):
-        """Index of the key under x, or None if x is outside the keyboard."""
+    def key_at(self, x, y=None):
+        """Index of the key under (x, y), or None if outside the keyboard.
+        Black keys win in the top part (they lie on top of the white keys);
+        below the black keys (y deeper than black_bottom) only white keys count."""
         if not (self.left <= x < self.right):
             return None
-        return min(int((x - self.left) / self.key_w), len(self.notes) - 1)
+        if y is None or y < self.black_bottom:
+            for i in self.black:
+                x0, x1 = self.x[i]
+                if x0 <= x < x1:
+                    return i
+        pos = min(int((x - self.left) / self.key_w), len(self.white) - 1)
+        return self.white[pos]
 
     def rect_px(self, i, w, h):
-        x0 = int((self.left + i * self.key_w) * w)
-        x1 = int((self.left + (i + 1) * self.key_w) * w)
-        return x0, int(self.top * h), x1, int(self.bottom * h)
+        x0, x1 = self.x[i]
+        y1 = self.black_bottom if i in self.black else self.bottom
+        return int(x0 * w), int(self.top * h), int(x1 * w), int(y1 * h)
 
 
 class TapDetector:
@@ -54,7 +91,7 @@ class TapDetector:
     THUMB = 4   # MediaPipe landmark number of the thumb tip
 
     def __init__(self, keyboard, press_depth, release_depth, min_repeat_s, thumb_extra=0.0,
-                 hand_lock_s=0.0):
+                 hand_lock_s=0.0, bend=None, warmup_s=0.0):
         self.kb = keyboard
         self.press_y = keyboard.top + press_depth
         self.release_y = keyboard.top + release_depth
@@ -64,9 +101,39 @@ class TapDetector:
         # of the SAME hand can't play for this long (they just dipped along).
         # 0 = off (every finger is free, allows one-hand chords).
         self.hand_lock = hand_lock_s
+        self.warmup = warmup_s
+        # "Bend mode" (see bend_change): None = only use the press line.
+        # Otherwise a dict with press / release / adapt (see config.yaml).
+        self.bend = bend
+        self.relaxed = {}      # finger -> its usual (relaxed) bend, learned while playing
+        self.first_seen = {}   # finger -> when it appeared (for the warm-up)
+        self.last_now = None   # time of the previous update (to know the frame time)
         self.down = {}         # finger -> key index it is holding (None = ignored)
         self.last_press = {}   # finger -> time of its last press
         self.hand_last = {}    # hand ("Left"/"Right") -> time it last played
+
+    def bend_change(self, fid, bend):
+        """How much more this finger is bent than when it is relaxed.
+
+        bend = how far the fingertip is below its own knuckle (in hand sizes).
+        Moving the whole hand moves tip AND knuckle, so bend stays the same;
+        only bending the finger (a real tap) changes it.
+        """
+        return bend - self.relaxed.setdefault(fid, bend)
+
+    def learn_relaxed(self, fid, bend, dt):
+        """Slowly follow the finger's resting bend, so a finger that sags
+        slowly is never mistaken for a tap - only a QUICK bend is.
+        dt = seconds since the last frame, so it works at 10 or 30 frames/s."""
+        r = self.relaxed.get(fid, bend)
+        self.relaxed[fid] = r + min(1.0, self.bend["adapt"] * dt) * (bend - r)
+
+    def is_pressing(self, fid, vals):
+        """For the red circles: would this finger count as pressed right now?"""
+        press_y, _ = self.lines_for(fid)
+        if self.bend and len(vals) == 3:
+            return vals[1] > self.kb.top and self.bend_change(fid, vals[2]) > self.bend["press"]
+        return vals[1] > press_y
 
     def lines_for(self, fid):
         """(press line, release line) for one finger. fid = (hand, landmark).
@@ -75,20 +142,42 @@ class TapDetector:
         return self.press_y + extra, self.release_y + extra
 
     def update(self, fingers, now):
-        """fingers: {finger_id: (x, y)}. Returns the key indexes pressed now."""
-        # 1) Find fingers that just went below their press line ("candidates").
-        candidates = {}        # hand -> [(how deep, finger, key), ...]
-        for fid, (x, y) in fingers.items():
+        """fingers: {finger_id: (x, y)} or {finger_id: (x, y, bend)}.
+        Returns the key indexes pressed now."""
+        dt = 0.0 if self.last_now is None else min(max(now - self.last_now, 0.0), 0.2)
+        self.last_now = now
+        # 1) Find fingers that are tapping right now ("candidates").
+        candidates = {}        # hand -> [(how strong, finger, key), ...]
+        for fid, vals in fingers.items():
+            x, y = vals[0], vals[1]
             press_y, release_y = self.lines_for(fid)
-            if fid in self.down:
-                if y < release_y:               # lifted above the release line
-                    del self.down[fid]
-                continue
+            use_bend = self.bend is not None and len(vals) == 3
+            warming_up = now - self.first_seen.setdefault(fid, now) < self.warmup
+
+            if use_bend:
+                change = self.bend_change(fid, vals[2])
+                if fid in self.down:
+                    if change < self.bend["release"]:   # finger straightened again
+                        del self.down[fid]
+                    continue
+                # Tap = a quick bend while the fingertip is over the keys.
+                tapping = (change > self.bend["press"] and not warming_up
+                           and self.kb.top < y < self.kb.bottom + 0.05)
+                strength = change
+                if not tapping:
+                    self.learn_relaxed(fid, vals[2], dt)
+            else:
+                if fid in self.down:
+                    if y < release_y:               # lifted above the release line
+                        del self.down[fid]
+                    continue
+                tapping = press_y < y < self.kb.bottom + 0.05 and not warming_up
+                strength = y - press_y
+
             too_soon = now - self.last_press.get(fid, -1e9) < self.min_repeat
-            in_keys = press_y < y < self.kb.bottom + 0.05
-            key = self.kb.key_at(x)
-            if in_keys and key is not None and not too_soon:
-                candidates.setdefault(fid[0], []).append((y - press_y, fid, key))
+            key = self.kb.key_at(x, y)
+            if tapping and key is not None and not too_soon:
+                candidates.setdefault(fid[0], []).append((strength, fid, key))
 
         # 2) Decide which candidates really play.
         pressed = []
@@ -112,28 +201,47 @@ class TapDetector:
         for fid in list(self.down):
             if fid not in fingers:
                 del self.down[fid]
+        for d in (self.relaxed, self.first_seen):
+            for fid in list(d):
+                if fid not in fingers:
+                    del d[fid]                  # re-learn when the hand comes back
         return pressed
 
     def held_keys(self):
         return {k for k in self.down.values() if k is not None}
 
 
-def draw_keyboard(img, kb, held, flash, now):
+HOVER = (235, 195, 110)   # light blue (BGR): the key your finger is above
+
+
+def draw_keyboard(img, kb, held, flash, now, hover=()):
+    """held/flash = keys playing now (gold). hover = keys a finger is above,
+    i.e. the key that WILL play if you dip now (light blue)."""
     h, w = img.shape[:2]
-    overlay = img.copy()
-    for i, note in enumerate(kb.notes):
-        x0, y0, x1, y1 = kb.rect_px(i, w, h)
-        lit = i in held or now - flash.get(i, -1) < 0.25
-        cv2.rectangle(overlay, (x0 + 2, y0), (x1 - 2, y1), ui.GOLD if lit else (245, 245, 245), -1)
     a = P["key_opacity"]
-    cv2.addWeighted(overlay, a, img, 1 - a, 0, img)
-    for i, note in enumerate(kb.notes):
-        x0, y0, x1, y1 = kb.rect_px(i, w, h)
-        cv2.rectangle(img, (x0 + 2, y0), (x1 - 2, y1), (40, 40, 40), 2)
-        ui.text(img, note, ((x0 + x1) // 2, y1 - 15), 0.7, ui.WHITE, 2, center=True)
-    # A thin line shows how deep to tap.
-    py = int((kb.top + P["press_depth"]) * h)
-    cv2.line(img, (int(kb.left * w), py), (int(kb.right * w), py), (200, 200, 200), 1, cv2.LINE_AA)
+
+    def colour_of(i, base):
+        if i in held or now - flash.get(i, -1) < 0.25:
+            return ui.GOLD
+        return HOVER if i in hover else base
+
+    # White keys first (see-through), then black keys on top (darker).
+    for group, colour, alpha in ((kb.white, (245, 245, 245), a), (kb.black, (25, 25, 25), min(1, a * 2.2))):
+        overlay = img.copy()
+        for i in group:
+            x0, y0, x1, y1 = kb.rect_px(i, w, h)
+            cv2.rectangle(overlay, (x0 + 1, y0), (x1 - 1, y1), colour_of(i, colour), -1)
+        cv2.addWeighted(overlay, alpha, img, 1 - alpha, 0, img)
+        for i in group:
+            x0, y0, x1, y1 = kb.rect_px(i, w, h)
+            cv2.rectangle(img, (x0 + 1, y0), (x1 - 1, y1), (40, 40, 40), 1)
+            if i in kb.white:   # label white keys at the bottom: C4, D4 ...
+                ui.text(img, kb.notes[i], ((x0 + x1) // 2, y1 - 10), 0.5, ui.WHITE, 1, center=True)
+    # A thin line shows how deep to tap (only in "line" mode; in "bend" mode
+    # the depth on screen doesn't matter, the finger bend does).
+    if P.get("tap_mode", "line") == "line":
+        py = int((kb.top + P["press_depth"]) * h)
+        cv2.line(img, (int(kb.left * w), py), (int(kb.right * w), py), (200, 200, 200), 1, cv2.LINE_AA)
 
 
 def save_melody(events, instrument):
@@ -151,12 +259,17 @@ def save_melody(events, instrument):
 
 
 def run(cap, hand_tracker):
-    notes = P["notes"]
+    notes = note_range(P["lowest_note"], P["highest_note"], P.get("black_keys", True))
     kb = Keyboard(notes, P["keyboard_top"], P["keyboard_bottom"],
                   P.get("keyboard_left", 0.02), P.get("keyboard_right", 0.98))
+    bend = None
+    if P.get("tap_mode", "line") == "bend":
+        bend = {"press": P["bend_press"], "release": P["bend_release"], "adapt": P["bend_adapt"]}
     taps = TapDetector(kb, P["press_depth"], P["release_depth"], P["min_repeat_ms"] / 1000,
-                       P.get("thumb_extra_depth", 0.0), P.get("one_note_per_hand_ms", 0) / 1000)
+                       P.get("thumb_extra_depth", 0.0), P.get("one_note_per_hand_ms", 0) / 1000,
+                       bend, P.get("warmup_s", 0.0))
     smooth = g.Smoother(P["smoothing"])
+    smooth_bend = g.Smoother(P["smoothing"])
     instrument = P["instrument"] if P["instrument"] in INSTRUMENTS else "piano"
     player = Player(notes, instrument)
     mirror = CFG["camera"]["mirror"]
@@ -168,8 +281,16 @@ def run(cap, hand_tracker):
     playback = None            # (start time, events) while playing back
     saved = []                 # melodies saved this session
     guess_from = 0             # G guesses from the notes played after this index
+    fps, last_frame = 0.0, None   # frames per second (shown at the top; more light = higher)
     message, message_until = "", 0.0
     t_start = time.monotonic()
+    # Tuning help: with CRESCENDO_DEBUG=1, write every frame's finger numbers
+    # (position + bend, no images) to data/debug_fingers.csv.
+    debug = None
+    if os.getenv("CRESCENDO_DEBUG"):
+        os.makedirs(path("data"), exist_ok=True)
+        debug = open(path("data", "debug_fingers.csv"), "w", encoding="utf-8")
+        debug.write("t,finger,x,y,bend,relaxed,played\n")
 
     def say(msg, secs=4):
         nonlocal message, message_until
@@ -190,21 +311,36 @@ def run(cap, hand_tracker):
         result = hand_tracker.detect(frame)      # detect before mirroring
         if mirror:
             frame = cv2.flip(frame, 1)
+        frame = g.scale_for_display(frame, CFG["camera"].get("display_height"))
         h, w = frame.shape[:2]
 
-        # 1) Collect smoothed fingertip positions (0..1) for every visible hand.
+        # 1) For every visible fingertip: smoothed position (0..1) and how
+        #    much the finger is bent (fingertip below its own knuckle).
         fingers = {}
         for hand_lms, handed in zip(result.hand_landmarks, result.handedness):
             label = handed[0].category_name     # "Left" or "Right"
+            size = g.hand_size(hand_lms, w, h)
             for tip in P["fingertips"]:
                 lm = hand_lms[tip]
                 x = 1 - lm.x if mirror else lm.x
-                fingers[(label, tip)] = smooth((label, tip), x, lm.y)
-            g.draw_hand(frame, g.to_pixels(hand_lms, w, h, mirror=mirror))
+                sx, sy = smooth((label, tip), x, lm.y)
+                knuckle = hand_lms[g.KNUCKLE[tip]]
+                b, _ = smooth_bend((label, tip), (lm.y - knuckle.y) / size, 0)
+                fingers[(label, tip)] = (sx, sy, b)
+            # Hand skeleton in soft grey, so the keys and fingertips stand out.
+            g.draw_hand(frame, g.to_pixels(hand_lms, w, h, mirror=mirror),
+                        line_color=(150, 150, 150), dot_color=(110, 110, 110))
         smooth.forget_except(fingers)
+        smooth_bend.forget_except(fingers)
 
         # 2) Turn fingertip movement into key presses and play them.
-        for key in taps.update(fingers, now):
+        new_keys = taps.update(fingers, now)
+        if debug:
+            for fid, (x, y, b) in fingers.items():
+                playing = fid in taps.down and taps.last_press.get(fid) == now
+                debug.write(f"{now - t_start:.3f},{fid[0]}{fid[1]},{x:.4f},{y:.4f},{b:.4f},"
+                            f"{taps.relaxed.get(fid, b):.4f},{notes[taps.down[fid]] if playing else ''}\n")
+        for key in new_keys:
             player.play(notes[key])
             flash[key] = now
             played.append(notes[key])
@@ -222,24 +358,55 @@ def run(cap, hand_tracker):
             playback = (start, events, i) if i < len(events) else None
 
         # 4) Draw everything.
-        draw_keyboard(frame, kb, taps.held_keys(), flash, now)
-        # Fingertip circles: red = below the press line (this finger is
-        # "pressing"), gold = above it. Helps you see which finger plays.
-        for fid, (x, y) in fingers.items():
-            colour = ui.RED if y > taps.lines_for(fid)[0] else ui.GOLD
-            cv2.circle(frame, (int(x * w), int(y * h)), 9, colour, 2, cv2.LINE_AA)
-        ui.panel(frame, 0, 0, w, 50, 0.55)
-        ui.text(frame, f"AIR PIANO  |  sound: {player.instrument}  |  notes: {len(played)}",
-                (15, 33), 0.75, ui.GOLD)
-        ui.text(frame, "R record  P play  S save  G guess song  I sound  Q end", (w - 640, 33), 0.6, ui.GREY, 1)
-        if recording:
-            cv2.circle(frame, (w - 40, 85), 12, (0, 0, 255), -1)
-            ui.text(frame, f"REC {now - rec_start:4.1f}s", (w - 175, 93), 0.7, ui.RED)
-        if not result.hand_landmarks:
-            ui.text(frame, "Show your hands above the keys", (w // 2, 110), 0.9, ui.WHITE, 2, center=True)
+        # Light blue = the key under a finger that is near the keys and not
+        # pressing yet: shows where the note WILL be before you dip.
+        hover = set()
+        for fid, vals in fingers.items():
+            x, y = vals[0], vals[1]
+            if kb.top - 0.25 < y < kb.bottom and fid not in taps.down:
+                k = kb.key_at(x, max(y, kb.top + 0.01))
+                if k is not None:
+                    hover.add(k)
+        draw_keyboard(frame, kb, taps.held_keys(), flash, now, hover)
+
+        # Fingertips: gold dot = hovering, red = this finger is playing.
+        for fid, vals in fingers.items():
+            x, y = vals[0], vals[1]
+            colour = ui.RED if taps.is_pressing(fid, vals) else ui.GOLD
+            c = (int(x * w), int(y * h))
+            cv2.circle(frame, c, 12, (0, 0, 0), 4, cv2.LINE_AA)
+            cv2.circle(frame, c, 12, colour, 2, cv2.LINE_AA)
+            cv2.circle(frame, c, 5, colour, -1, cv2.LINE_AA)
+
+        # The note you just played, big above the keyboard (fades after 0.8 s).
+        if flash:
+            k_last = max(flash, key=flash.get)
+            if now - flash[k_last] < 0.8:
+                ui.text(frame, notes[k_last], (w // 2, int(kb.top * h) - 18), 1.6, ui.GOLD, 3, center=True)
+
+        # Top bar: name + sound on the left, notes + speed on the right.
+        fps = 0.9 * fps + 0.1 / max(now - last_frame, 1e-3) if last_frame else 0.0
+        last_frame = now
+        ui.panel(frame, 0, 0, w, 46, 0.6)
+        ui.text(frame, "AIR PIANO", (15, 31), 0.8, ui.GOLD, 2)
+        ui.text(frame, f"sound: {player.instrument}", (175, 31), 0.6, ui.WHITE, 1)
+        ui.text(frame, f"notes: {len(played)}    {fps:.0f} fps", (w - 15, 31), 0.6, ui.GREY, 1, right=True)
+
+        # Bottom bar: the keyboard controls.
+        ui.panel(frame, 0, h - 34, w, h, 0.6)
+        ui.text(frame, "R record    P play    S save    G guess song    I sound    Q end",
+                (w // 2, h - 11), 0.55, ui.GREY, 1, center=True)
+
+        if recording:   # red dot in the middle of the top bar
+            cv2.circle(frame, (w // 2 - 50, 24), 9, (0, 0, 255), -1)
+            ui.text(frame, f"REC {now - rec_start:4.1f}s", (w // 2 - 34, 31), 0.65, ui.RED, 2)
         if message and now < message_until:
-            ui.panel(frame, 0, 55, w, 100, 0.5)
-            ui.text(frame, message, (15, 87), 0.7, ui.WHITE, 1)
+            lines = textwrap.wrap(message, 75)[:3]   # wrap long messages, max 3 lines
+            ui.panel(frame, 0, 48, w, 60 + 26 * len(lines), 0.55)
+            for n, line in enumerate(lines):
+                ui.text(frame, line, (15, 74 + 26 * n), 0.6, ui.WHITE, 1)
+        if not result.hand_landmarks:
+            ui.text(frame, "Show your index fingers above the keys", (w // 2, 170), 0.85, ui.WHITE, 2, center=True)
         cv2.imshow(ui.WINDOW, frame)
 
         # 5) Keyboard controls.
@@ -285,6 +452,9 @@ def run(cap, hand_tracker):
                 last_rec = []
                 say("Saved! Asking the AI for a title, mood and chords...", 30)
                 threading.Thread(target=name_melody, args=(fpath, data), daemon=True).start()
+
+    if debug:
+        debug.close()
 
     # ---- End of session: summary screen + log the stats.
     duration = round(time.monotonic() - t_start, 1)

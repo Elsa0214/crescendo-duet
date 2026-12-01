@@ -44,6 +44,7 @@ def webcam_test(cap, hands):
         result = hands.detect(frame)          # detect before mirroring
         if mirror:
             frame = cv2.flip(frame, 1)
+        frame = g.scale_for_display(frame, CFG["camera"].get("display_height"))
         h, w = frame.shape[:2]
         for hand_lms in result.hand_landmarks:
             g.draw_hand(frame, g.to_pixels(hand_lms, w, h, mirror=mirror))
