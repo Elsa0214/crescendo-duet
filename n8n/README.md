@@ -27,6 +27,8 @@ session_id  timestamp  duration_s  notes_played  favourite_note  melodies_saved 
    - Document: paste your sheet's URL (replaces `PASTE_YOUR_GOOGLE_SHEET_URL`).
 2. Open **Webhook** and copy the **Production URL**
    (looks like `https://elsa0214.app.n8n.cloud/webhook/crescendo-session`).
+   If the **Path** shows a random ID instead of `crescendo-session` (n8n can
+   replace it when you paste/import), type `crescendo-session` back in.
 3. In the project folder, copy `.env.example` to `.env` and paste it:
    `N8N_WEBHOOK_URL=https://.../webhook/crescendo-session`
 4. **Publish / activate** the workflow (a production webhook only works when it's active).
@@ -37,8 +39,9 @@ session_id  timestamp  duration_s  notes_played  favourite_note  melodies_saved 
 
 1. Import it.
 2. **Read sessions**: same Google credential + your sheet URL.
-3. **Google Gemini Chat Model**: connect a Gemini credential (API key from
-   aistudio.google.com). Any other chat model node works too: delete this one
+3. **Google Gemini Chat Model**: on n8n cloud you can pick **Gateway credits**
+   (n8n's free AI credits, no key needed); otherwise connect a Gemini
+   credential (API key from aistudio.google.com). Any other chat model node works too: delete this one
    and attach e.g. an OpenAI or Ollama chat model to **Write the summary**.
 4. **Send email**: connect Gmail and replace `PUT_YOUR_EMAIL_HERE` with your address.
 5. Click **Execute workflow** to test it now (that's the "manual trigger" for

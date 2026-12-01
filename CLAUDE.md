@@ -34,4 +34,5 @@ Build one small step at a time; each step must end in something runnable.
 ## Status
 - [x] Menu, webcam test, Air Piano, melody AI, logger, n8n workflows,
       history page (tested with a fake camera)
-- [ ] Live tests with a real webcam + tuning, n8n import, Git/GitHub, deliverables
+- [x] Git/GitHub, n8n workflows imported + published + tested (2026-12-01)
+- [ ] Live tests with a real webcam + tuning, deliverables

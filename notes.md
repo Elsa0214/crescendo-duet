@@ -52,3 +52,24 @@
   to 8 (the dance ones were removed) and all pass.
 - Why this was easy: the "one file per job" structure from the plan meant
   Dance mode lived mostly in one file (`modes/dance.py`).
+
+## 2026-12-01 – Git, GitHub and n8n setup
+- Prompt: "can u do it all for me?"
+- What it did: installed Git, made the first commit and the public GitHub
+  repo, created the Google Sheet, imported both n8n workflows, wrote `.env`,
+  sent a test session (row appeared in the sheet) and ran the weekly
+  workflow once (test email arrived), then published both workflows.
+- What I still had to do myself: sign in to n8n and click "Allow" for Google
+  Sheets and Gmail. Claude Code is not allowed to type passwords or grant
+  account access for me - that's a good safety rule.
+- Problems it hit and fixed:
+  - The first `git push` failed ("terminal prompts disabled") because its
+    shell can't show a login prompt; it retried with the browser login.
+  - The webhook returned 404: pasting the workflow into n8n had replaced the
+    path with a random ID. Fixed by setting the path back.
+  - Typing the headers into the sheet put them all in cell A1, so n8n made
+    its own header row. It deleted the extra column.
+- Privacy choice: the repo keeps placeholders for the sheet URL and email;
+  the real values only live in n8n and in `.env` (which Git ignores).
+- Lesson: the LLM email happily praised the test row "Test from Claude
+  (delete me)" as a real melody - again, it can't tell test data from real.

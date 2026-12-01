@@ -18,7 +18,8 @@ Claude Code ticks these off. Scope: Air Piano only (Dance mode dropped 2026-11-3
 - [x] Melody title, mood and chords (Ollama gemma3:4b, or Gemini)
 - [x] POST each session to N8N_WEBHOOK_URL (+ local data/sessions.jsonl)
 - [x] n8n/log_session.json and n8n/weekly_summary.json (Schedule → Sheet → Code → LLM → Gmail)
-- [ ] Make the Google Sheet, import both workflows, put the webhook URL in .env, test  ← you
+- [x] Make the Google Sheet, import both workflows, put the webhook URL in .env, test
+      (2026-12-01: test row reached the sheet; test weekly email sent; both published)
 
 ## History page
 - [x] Streamlit history page (history.py) with playable melodies
