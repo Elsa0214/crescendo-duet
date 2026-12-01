@@ -127,3 +127,8 @@
   camera change, and outlined text had "ghost" letters (a thicker black
   stroke spaces letters wider) - now the outline is drawn with shifted copies.
   14 tests pass.
+- "Only one finger can play": MediaPipe sometimes labels BOTH hands "Right",
+  so both index fingers got the same name and overwrote each other. Fix: with
+  two hands, name them by position on screen (`geometry.hand_labels`). Test
+  `test_hand_labels` + a fake-camera run with two "Right" hands (both play).
+  15 tests pass.

@@ -27,6 +27,21 @@ def hand_size(landmarks, width, height):
     return max((dx * dx + dy * dy) ** 0.5, 1e-3)
 
 
+def hand_labels(hand_landmarks, handedness, mirror=True):
+    """A different name ("Left"/"Right") for every hand.
+
+    MediaPipe sometimes calls BOTH hands "Right". Then both index fingers got
+    the same name and only one of them could play. With two hands we use
+    their position instead: the hand further left on screen is "Left".
+    """
+    labels = [h[0].category_name for h in handedness]
+    if len(hand_landmarks) == 2:
+        xs = [(1 - lms[0].x) if mirror else lms[0].x for lms in hand_landmarks]   # wrist x on screen
+        left = 0 if xs[0] <= xs[1] else 1
+        labels = ["Left" if i == left else "Right" for i in range(2)]
+    return labels
+
+
 def scale_for_display(frame, height):
     """Make the (small, fast) camera picture bigger for the window only.
     Landmarks are 0..1 fractions, so they still fit after scaling."""

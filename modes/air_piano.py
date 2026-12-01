@@ -317,8 +317,8 @@ def run(cap, hand_tracker):
         # 1) For every visible fingertip: smoothed position (0..1) and how
         #    much the finger is bent (fingertip below its own knuckle).
         fingers = {}
-        for hand_lms, handed in zip(result.hand_landmarks, result.handedness):
-            label = handed[0].category_name     # "Left" or "Right"
+        labels = g.hand_labels(result.hand_landmarks, result.handedness, mirror)
+        for hand_lms, label in zip(result.hand_landmarks, labels):
             size = g.hand_size(hand_lms, w, h)
             for tip in P["fingertips"]:
                 lm = hand_lms[tip]

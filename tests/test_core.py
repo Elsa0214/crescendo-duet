@@ -154,6 +154,23 @@ def test_warmup():
     assert taps.update({f: (0.05, 0.70)}, 0.7) == [0]   # after 0.5 s: plays
 
 
+def test_hand_labels():
+    from types import SimpleNamespace as NS
+    from core.geometry import hand_labels
+
+    def hand(wrist_x):
+        return [NS(x=wrist_x, y=0.5)] * 21
+
+    right = [NS(category_name="Right")]
+    # MediaPipe calls both hands "Right": they must still get different names.
+    # (mirror=True: camera x 0.8 is on the LEFT of the screen)
+    assert hand_labels([hand(0.8), hand(0.3)], [right, right]) == ["Left", "Right"]
+    assert hand_labels([hand(0.3), hand(0.8)], [right, right]) == ["Right", "Left"]
+    # One hand: keep MediaPipe's own label.
+    assert hand_labels([hand(0.5)], [right]) == ["Right"]
+    assert hand_labels([], []) == []
+
+
 def test_song_guess():
     from core import songs
     tw = "C4 C4 G4 G4 A4 A4 G4 F4 F4 E4 E4 D4 D4 C4".split()
