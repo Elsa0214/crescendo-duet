@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+models/*.task
+.streamlit/secrets.toml
+
+# Your own session data and melodies stay on your computer.
+data/

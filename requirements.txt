@@ -1,0 +1,12 @@
+# Crescendo Duet - Python 3.11
+# NOTE: mediapipe installs "opencv-contrib-python" itself. Do NOT also add
+# "opencv-python": both provide the same "cv2" module and break each other.
+mediapipe==1.2.3
+numpy==2.4.6
+pygame==2.6.1
+pandas==3.1.1
+PyYAML==6.0.4
+requests==2.34.2
+python-dotenv==1.2.4
+streamlit==1.67.0
+google-genai==3.6.1

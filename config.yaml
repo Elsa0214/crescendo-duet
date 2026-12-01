@@ -1,0 +1,35 @@
+# Crescendo Duet settings. Change numbers here instead of in the code.
+# Positions are fractions of the camera image: 0 = top/left, 1 = bottom/right.
+
+camera:
+  index: 0            # 0 = built-in webcam; try 1 if you use an external one
+  width: 1280
+  height: 720
+  mirror: true        # selfie view, so moving your right hand moves it on the right
+
+air_piano:
+  notes: [C4, D4, E4, F4, G4, A4, B4, C5, D5, E5]   # 10 white keys
+  keyboard_top: 0.60      # where the tops of the keys are
+  keyboard_bottom: 0.97   # where the keys end
+  press_depth: 0.045      # a fingertip must go this far below the key top to play
+  release_depth: 0.015    # ...and come back above this line before it can play again
+  fingertips: [4, 8, 12, 16, 20]   # thumb, index, middle, ring, pinky tips
+  smoothing: 0.55         # 0 = raw (jittery), closer to 1 = smoother but slower
+  min_repeat_ms: 120      # the same finger can't play twice faster than this
+  key_opacity: 0.35       # how see-through the keys are
+  instrument: piano       # piano, music_box or synth (press I to switch)
+
+sound:
+  buffer: 256             # smaller = less delay; raise to 512 if the sound crackles
+  volume: 0.8
+
+llm:
+  provider: ollama        # "ollama" (local, no key) or "gemini" (needs GEMINI_API_KEY in .env)
+  ollama_model: gemma3:4b
+  ollama_url: http://localhost:11434
+  gemini_model: gemini-2.5-flash
+  timeout: 90
+
+logging:
+  local_file: data/sessions.jsonl   # every session is also saved here for the history page
+  melodies_dir: data/melodies
