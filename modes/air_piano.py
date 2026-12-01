@@ -53,14 +53,20 @@ class TapDetector:
 
     THUMB = 4   # MediaPipe landmark number of the thumb tip
 
-    def __init__(self, keyboard, press_depth, release_depth, min_repeat_s, thumb_extra=0.0):
+    def __init__(self, keyboard, press_depth, release_depth, min_repeat_s, thumb_extra=0.0,
+                 hand_lock_s=0.0):
         self.kb = keyboard
         self.press_y = keyboard.top + press_depth
         self.release_y = keyboard.top + release_depth
         self.thumb_extra = thumb_extra
         self.min_repeat = min_repeat_s
-        self.down = {}         # finger -> key index it is holding
+        # One note per hand per tap: when one finger plays, the other fingers
+        # of the SAME hand can't play for this long (they just dipped along).
+        # 0 = off (every finger is free, allows one-hand chords).
+        self.hand_lock = hand_lock_s
+        self.down = {}         # finger -> key index it is holding (None = ignored)
         self.last_press = {}   # finger -> time of its last press
+        self.hand_last = {}    # hand ("Left"/"Right") -> time it last played
 
     def lines_for(self, fid):
         """(press line, release line) for one finger. fid = (hand, landmark).
@@ -70,7 +76,8 @@ class TapDetector:
 
     def update(self, fingers, now):
         """fingers: {finger_id: (x, y)}. Returns the key indexes pressed now."""
-        pressed = []
+        # 1) Find fingers that just went below their press line ("candidates").
+        candidates = {}        # hand -> [(how deep, finger, key), ...]
         for fid, (x, y) in fingers.items():
             press_y, release_y = self.lines_for(fid)
             if fid in self.down:
@@ -81,9 +88,26 @@ class TapDetector:
             in_keys = press_y < y < self.kb.bottom + 0.05
             key = self.kb.key_at(x)
             if in_keys and key is not None and not too_soon:
-                self.down[fid] = key
-                self.last_press[fid] = now
-                pressed.append(key)
+                candidates.setdefault(fid[0], []).append((y - press_y, fid, key))
+
+        # 2) Decide which candidates really play.
+        pressed = []
+        for hand, cands in candidates.items():
+            if self.hand_lock <= 0:
+                winners = cands                 # every finger plays (one-hand chords)
+            elif now - self.hand_last.get(hand, -1e9) < self.hand_lock:
+                winners = []                    # this hand just played: these dipped along
+            else:
+                winners = [max(cands)]          # only the deepest finger = the one you tapped
+                self.hand_last[hand] = now
+            for depth, fid, key in cands:
+                if (depth, fid, key) in winners:
+                    self.down[fid] = key
+                    self.last_press[fid] = now
+                    pressed.append(key)
+                else:
+                    self.down[fid] = None       # ignored until it is lifted again
+
         # A finger that disappeared from the camera counts as lifted.
         for fid in list(self.down):
             if fid not in fingers:
@@ -91,7 +115,7 @@ class TapDetector:
         return pressed
 
     def held_keys(self):
-        return set(self.down.values())
+        return {k for k in self.down.values() if k is not None}
 
 
 def draw_keyboard(img, kb, held, flash, now):
@@ -131,7 +155,7 @@ def run(cap, hand_tracker):
     kb = Keyboard(notes, P["keyboard_top"], P["keyboard_bottom"],
                   P.get("keyboard_left", 0.02), P.get("keyboard_right", 0.98))
     taps = TapDetector(kb, P["press_depth"], P["release_depth"], P["min_repeat_ms"] / 1000,
-                       P.get("thumb_extra_depth", 0.0))
+                       P.get("thumb_extra_depth", 0.0), P.get("one_note_per_hand_ms", 0) / 1000)
     smooth = g.Smoother(P["smoothing"])
     instrument = P["instrument"] if P["instrument"] in INSTRUMENTS else "piano"
     player = Player(notes, instrument)

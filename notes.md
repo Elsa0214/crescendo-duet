@@ -101,3 +101,10 @@
   then plays the real version on the keys. Chose this over asking the LLM,
   because a small local model is bad at recognising tunes from note names.
   New test `test_song_guess` (10 tests pass). Test 5: 56 s, 137 notes.
+- "I play one note but it detects several": the fingers next to the tapping
+  finger dip along (normal anatomy), and on the smaller keyboard each one is
+  over a different key. Fix: one note per hand per tap - only the deepest
+  finger of a hand plays; the hand's other fingers are ignored for 150 ms and
+  until lifted (`one_note_per_hand_ms`). Two-hand chords still work.
+  New test `test_one_note_per_hand` (11 tests pass). Test 6: 230 s, 208 notes
+  (0.9 notes/s instead of 2.4 before -> far fewer accidental notes).

@@ -86,6 +86,24 @@ def test_thumb_needs_deeper_tap():
     assert taps.update({("Right", 4): (0.45, 0.70)}, 0.2) == [4]   # a real thumb tap does
 
 
+def test_one_note_per_hand():
+    kb = Keyboard(NOTES, top=0.6, bottom=0.97, left=0.0, right=1.0)
+    taps = TapDetector(kb, press_depth=0.05, release_depth=0.02, min_repeat_s=0.1, hand_lock_s=0.15)
+    mid, ring = ("Right", 12), ("Right", 16)
+    # Middle finger taps deep, ring finger dips along a little: only middle plays.
+    assert taps.update({mid: (0.45, 0.72), ring: (0.55, 0.66)}, 0.00) == [4]
+    # Ring finger goes a bit deeper one frame later: still ignored (it dipped along).
+    assert taps.update({mid: (0.45, 0.72), ring: (0.55, 0.70)}, 0.03) == []
+    assert taps.held_keys() == {4}
+    # Both lift, then the ring finger taps on its own: now it plays.
+    taps.update({mid: (0.45, 0.5), ring: (0.55, 0.5)}, 0.30)
+    assert taps.update({mid: (0.45, 0.5), ring: (0.55, 0.70)}, 0.40) == [5]
+    # The other hand is not blocked: a chord with two hands still works.
+    taps.update({ring: (0.55, 0.5)}, 0.60)
+    both = taps.update({("Left", 8): (0.05, 0.7), ring: (0.55, 0.7)}, 0.70)
+    assert sorted(both) == [0, 5]
+
+
 def test_song_guess():
     from core import songs
     tw = "C4 C4 G4 G4 A4 A4 G4 F4 F4 E4 E4 D4 D4 C4".split()

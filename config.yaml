@@ -27,6 +27,10 @@ air_piano:
   thumb_extra_depth: 0.03
   smoothing: 0.55         # 0 = raw (jittery), closer to 1 = smoother but slower
   min_repeat_ms: 120      # the same finger can't play twice faster than this
+  # One tap played several notes, because the fingers next to the tapping one
+  # dip along. Now only the deepest finger of a hand plays, and the hand's
+  # other fingers can't play for this long. 0 = off (allows one-hand chords).
+  one_note_per_hand_ms: 150
   key_opacity: 0.35       # how see-through the keys are
   instrument: piano       # piano, music_box or synth (press I to switch)
 
